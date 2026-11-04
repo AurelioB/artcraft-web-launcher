@@ -3,6 +3,27 @@
 All notable changes to ArtCraft Web Launcher (formerly Craft Apps Host) are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] - 2026-11-04
+
+### Added
+
+- Discovery also reads the app list on getartcraft.com (`[discovery] metadata_url`). The
+  ArtCraft release feed has not listed any app released after the first twelve, so new apps such
+  as TextureCraft and MaterialCraft were never found. An app linked there becomes an app when
+  `storytold/<id>` has a stable release with a `<id>-web-<version>.zip`; it then installs through
+  the usual checks. One GitHub API request per unknown listed app and read; scheduled reads
+  leave GitHub's last requests alone like scheduled checks.
+- Georgian and Traditional Chinese launcher translations.
+
+### Changed
+
+- The feed and the site's list are read independently: one failing is reported (also in the
+  result of **Refresh app info**) and the other still counts. Discovery is off only when both
+  `feed_url` and `metadata_url` are `""`.
+- A discovered app in the vendored catalogue keeps the catalogue's (translated) tagline.
+- The vendored ArtCraft Launcher catalogue and translations are refreshed to upstream `da456e1`,
+  which adds TextureCraft and MaterialCraft.
+
 ## [0.5.3] - 2026-11-01
 
 ### Fixed
@@ -217,6 +238,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Administration can be restricted to a separate host name; sign-in and proxy identity headers are subject to configured host and trusted-proxy boundaries.
 - Container deployment uses a non-root, read-only distroless runtime without privileged mode or a Docker socket.
 
+[0.6.0]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.6.0
 [0.5.3]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.3
 [0.5.2]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.2
 [0.5.1]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.1
