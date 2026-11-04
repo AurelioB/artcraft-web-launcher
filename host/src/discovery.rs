@@ -1,19 +1,27 @@
-//! Runtime discovery of Craft apps that this build does not know yet.
+//! Runtime discovery of Craft apps that this build does not know yet, from two sources:
 //!
-//! The ArtCraft release feed (`[discovery] feed_url`, the service ArtCraft Launcher reads) lists
-//! apps with their GitHub repository and latest release. An entry becomes an app here when its
-//! repository is any GitHub `owner/name` (ArtCraft's own `storytold/<id>` or a community
-//! publisher's) and its latest release has a `<id>-web-<version>.zip` web archive; installing it
-//! then goes through the normal update path (GitHub release lists, checksums, archive and serving
-//! checks). Its launcher presentation comes from the app's page on the ArtCraft site
-//! (`[discovery] metadata_url`/`<id>`): the schema.org `SoftwareApplication` data for this app
-//! (name, description, logo, screenshots) and the page's `og:` title and description. Only URLs
-//! on that site are used, and every download is bounded.
+//! - the ArtCraft release feed (`[discovery] feed_url`, the service ArtCraft Launcher reads),
+//!   which lists apps with their GitHub repository and latest release. An entry becomes an app
+//!   when its repository is any GitHub `owner/name` (ArtCraft's own `storytold/<id>` or a
+//!   community publisher's) and its latest release has a `<id>-web-<version>.zip` web archive;
+//! - the ArtCraft site's app list (`[discovery] metadata_url`, the page that links every app's
+//!   page as `<metadata_url>/<id>`). The feed has not listed apps released after the first
+//!   twelve, while the site lists each official app. A linked app becomes an app when its
+//!   repository `storytold/<id>` has a stable release with a `<id>-web-<version>.zip` (one
+//!   GitHub API request per unknown app and read).
+//!
+//! Installing a discovered app then goes through the normal update path (GitHub release lists,
+//! checksums, archive and serving checks). Its launcher presentation comes from the app's page
+//! on the ArtCraft site (`<metadata_url>/<id>`): the schema.org `SoftwareApplication` data for
+//! this app (name, description, logo, screenshots) and the page's `og:` title and description.
+//! Only URLs on that site are used, and every download is bounded.
 //!
 //! Discovered apps are kept in `STATE_DIR/discovered/apps.json` (logos beside it), so they
-//! survive restarts; apps from the manifest or config.toml always take precedence. The feed is
-//! read once per `[discovery] interval` (the time of the last read is kept there too, so restarts
-//! cost no request), each page and logo once; an administrator's refresh reads them all again.
+//! survive restarts; apps from the manifest or config.toml always take precedence, and an app
+//! keeps the repository it was first found with. The sources are read once per `[discovery]
+//! interval` (the time of the last read is kept there too, so restarts cost no request), each
+//! page and logo once; an administrator's refresh reads them all again. One source failing does
+//! not stop the other.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -26,11 +34,13 @@ use serde_json::Value;
 
 use crate::config::{Config, valid_id, valid_repository};
 use crate::fsutil::{atomic_write, atomic_write_json, read_json};
-use crate::github::{fetch_public, origin_of};
+use crate::github::{GitHub, NetError, fetch_public, origin_of};
 use crate::timeutil::{now_epoch, now_iso, parse_iso};
 
 /// The feed's entry for ArtCraft Launcher itself, a desktop program rather than a Craft app.
 const LAUNCHER_ID: &str = "artcraft-launcher";
+/// GitHub account of the official apps the ArtCraft site lists.
+const SITE_OWNER: &str = "storytold";
 const MAX_FEED: u64 = 4 << 20;
 const MAX_PAGE: u64 = 2 << 20;
 const MAX_LOGO: u64 = 512 << 10;
@@ -44,6 +54,8 @@ static META: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<meta\b[^>]*>"
 static ATTR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?is)\s(property|name|content)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap()
 });
+static HREF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)\shref\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
 
 /// A discovered app and what its page told us about it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -97,10 +109,14 @@ pub struct Refreshed {
     /// Every discovered app, when the list or what is known about them changed (the caller
     /// then rebuilds its configuration).
     pub apps: Option<Vec<Discovered>>,
-    /// Apps first seen in this read of the feed.
+    /// The sources that were read ("the feed", "the site's app list").
+    pub sources: Vec<&'static str>,
+    /// Apps first seen in this read.
     pub new: Vec<String>,
     /// Apps whose page was read.
     pub pages: Vec<String>,
+    /// Sources that could not be read, and apps the site lists that could not be checked.
+    pub problems: Vec<String>,
 }
 
 /// An entry of the feed that qualifies as a Craft app.
@@ -132,17 +148,57 @@ fn load_saved(state: &Path) -> Saved {
     }
 }
 
-/// When the feed was last read successfully.
+/// When discovery last read its sources successfully.
 pub fn feed_read_at(state: &Path) -> Option<String> {
     load_saved(state).feed_read_at
 }
 
-/// When the feed is due again: `[discovery] interval` after its last read, at once if never.
+/// When the sources are due again: `[discovery] interval` after their last read, at once if
+/// never.
 pub fn next_due(cfg: &Config) -> i64 {
     feed_read_at(&cfg.paths.state)
         .as_deref()
         .and_then(parse_iso)
         .map_or_else(now_epoch, |t| t + cfg.discovery.interval_secs as i64)
+}
+
+/// The app IDs the site's app list at `base` links to as `<base>/<id>` (absolute, or relative
+/// to the site's root), in page order without repeats. Other links are ignored.
+pub fn parse_index(html: &str, base: &str) -> Vec<String> {
+    let origin = origin_of(base).unwrap_or_default();
+    let mut ids: Vec<String> = Vec::new();
+    for c in HREF.captures_iter(html) {
+        let href = c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).trim();
+        let url = if href.starts_with('/') && !href.starts_with("//") {
+            format!("{origin}{href}")
+        } else {
+            href.to_string()
+        };
+        let Some(id) = url
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(|rest| rest.trim_end_matches('/'))
+        else {
+            continue;
+        };
+        if valid_id(id) && id != LAUNCHER_ID && !ids.iter().any(|i| i == id) {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
+/// Whether `repository` has a stable (not draft, not pre-release) recent release carrying the
+/// web archive `<id>-web-<version>.zip`.
+fn has_web_release(gh: &GitHub, repository: &str, id: &str) -> Result<bool, NetError> {
+    Ok(gh
+        .list_releases(repository)?
+        .iter()
+        .filter(|r| !r.draft && !r.prerelease)
+        .any(|r| {
+            let web = format!("{id}-web-{}.zip", r.tag_name.trim_start_matches('v'));
+            r.assets.iter().any(|a| a.name == web)
+        }))
 }
 
 /// The feed's Craft apps: entries with a GitHub `owner/name` repository whose latest release has
@@ -323,13 +379,14 @@ pub fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Read the feed for new apps and the pages of discovered apps (see [`Refresh`]). `None` when
-/// discovery is off or the feed is not due. A failed feed read changes nothing; a page or logo
-/// that cannot be read keeps what was known before.
+/// Read the feed and the site's app list for new apps, and the pages of discovered apps (see
+/// [`Refresh`]). `None` when discovery is off or not due. One source failing is reported in
+/// [`Refreshed::problems`] and the other still counts; when none can be read nothing changes. A
+/// page or logo that cannot be read keeps what was known before.
 pub fn refresh(cfg: &Config, what: Refresh) -> Result<Option<Refreshed>> {
-    let Some(feed_url) = cfg.discovery.feed_url.as_deref() else {
+    if !cfg.discovery.enabled() {
         return Ok(None);
-    };
+    }
     let _one = REFRESH.lock();
     let state = &cfg.paths.state;
     let mut saved = load_saved(state);
@@ -344,24 +401,54 @@ pub fn refresh(cfg: &Config, what: Refresh) -> Result<Option<Refreshed>> {
         return Ok(None);
     }
     let timeout = cfg.updater.http_timeout_secs;
-    let feed = match fetch_public(feed_url, MAX_FEED, timeout, None) {
-        Ok(Some(bytes)) => serde_json::from_slice::<Value>(&bytes)
-            .map_err(|e| anyhow::anyhow!("{feed_url}: not JSON: {e}"))?,
-        Ok(None) => anyhow::bail!("{feed_url}: not found"),
-        Err(e) => anyhow::bail!(e),
-    };
-    saved.feed_read_at = Some(now_iso());
     let mut report = Refreshed::default();
+    let feed = cfg
+        .discovery
+        .feed_url
+        .as_deref()
+        .and_then(|url| match read_feed(url, timeout) {
+            Ok(apps) => {
+                report.sources.push("the feed");
+                Some(apps)
+            }
+            Err(e) => {
+                log::warn!("discovery: {e:#}");
+                report.problems.push(format!("{e:#}"));
+                None
+            }
+        });
+    let site =
+        cfg.discovery
+            .metadata_url
+            .as_deref()
+            .and_then(|base| match read_index(base, timeout) {
+                Ok(ids) => {
+                    report.sources.push("the site's app list");
+                    Some(ids)
+                }
+                Err(e) => {
+                    log::warn!("discovery: {e:#}");
+                    report.problems.push(format!("{e:#}"));
+                    None
+                }
+            });
+    if report.sources.is_empty() {
+        anyhow::bail!(report.problems.join("; "));
+    }
+    saved.feed_read_at = Some(now_iso());
     let apps = &mut saved.apps;
     // Apps that became built in or were defined in config.toml are no longer "discovered". The
     // ones left out of the configuration for colliding with another app stay recorded.
     let before = apps.len();
     apps.retain(|d| !cfg.apps.iter().any(|a| a.id == d.id && !a.discovered));
     let mut changed = apps.len() != before;
-    for app in parse_feed(&feed) {
-        // A known app keeps the repository it was discovered with: the feed cannot point an
-        // installed app at another account later.
-        if cfg.apps.iter().any(|a| a.id == app.id) || apps.iter().any(|d| d.id == app.id) {
+    // A known app keeps the repository it was discovered with: neither source can point an
+    // installed app at another account later.
+    let known = |apps: &[Discovered], id: &str| {
+        cfg.apps.iter().any(|a| a.id == id) || apps.iter().any(|d| d.id == id)
+    };
+    for app in feed.unwrap_or_default() {
+        if known(apps, &app.id) {
             continue;
         }
         log::info!(
@@ -379,6 +466,56 @@ pub fn refresh(cfg: &Config, what: Refresh) -> Result<Option<Refreshed>> {
         });
         changed = true;
     }
+    let unknown: Vec<String> = site
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| !known(apps, id))
+        .collect();
+    if !unknown.is_empty() {
+        match cfg.read_token() {
+            Ok(token) => {
+                let gh = GitHub::new(&cfg.updater, token, &cfg.paths.cache);
+                for id in unknown {
+                    // A scheduled read leaves GitHub's last requests of the window alone, like
+                    // scheduled update checks; the app is looked at again next time.
+                    if what == Refresh::Scheduled
+                        && gh
+                            .quota()
+                            .is_some_and(|q| q.remaining <= cfg.scheduled_reserve())
+                    {
+                        report
+                            .problems
+                            .push(format!("{id}: not checked, GitHub API quota is low"));
+                        continue;
+                    }
+                    let repository = format!("{SITE_OWNER}/{id}");
+                    match has_web_release(&gh, &repository, &id) {
+                        Ok(true) => {
+                            log::info!("{id}: discovered on the ArtCraft site ({repository})");
+                            report.new.push(id.clone());
+                            apps.push(Discovered {
+                                name: crate::catalog::app(&id)
+                                    .map_or_else(|| id.clone(), |c| c.name.clone()),
+                                id,
+                                repository,
+                                discovered_at: now_iso(),
+                                ..Discovered::default()
+                            });
+                            changed = true;
+                        }
+                        Ok(false) => {
+                            log::info!("{id}: listed on the ArtCraft site, no web release yet")
+                        }
+                        Err(e) => {
+                            log::warn!("{id}: {e}");
+                            report.problems.push(format!("{id}: {e}"));
+                        }
+                    }
+                }
+            }
+            Err(e) => report.problems.push(e.0.join("; ")),
+        }
+    }
     if let Some(base) = cfg.discovery.metadata_url.as_deref() {
         let origin = origin_of(base).unwrap_or_default();
         for app in apps
@@ -395,6 +532,26 @@ pub fn refresh(cfg: &Config, what: Refresh) -> Result<Option<Refreshed>> {
     atomic_write_json(&dir(state).join("apps.json"), &saved)?;
     report.apps = changed.then_some(saved.apps);
     Ok(Some(report))
+}
+
+fn read_feed(url: &str, timeout: u64) -> Result<Vec<FeedApp>> {
+    match fetch_public(url, MAX_FEED, timeout, None) {
+        Ok(Some(bytes)) => Ok(parse_feed(
+            &serde_json::from_slice::<Value>(&bytes)
+                .map_err(|e| anyhow::anyhow!("{url}: not JSON: {e}"))?,
+        )),
+        Ok(None) => anyhow::bail!("{url}: not found"),
+        Err(e) => anyhow::bail!(e),
+    }
+}
+
+fn read_index(base: &str, timeout: u64) -> Result<Vec<String>> {
+    let origin = origin_of(base).unwrap_or_default();
+    match fetch_public(base, MAX_PAGE, timeout, Some(&origin)) {
+        Ok(Some(bytes)) => Ok(parse_index(&String::from_utf8_lossy(&bytes), base)),
+        Ok(None) => anyhow::bail!("{base}: not found"),
+        Err(e) => anyhow::bail!(e),
+    }
 }
 
 /// Read an app's page and logo into `app`; `false` when the page could not be read (nothing
@@ -524,6 +681,29 @@ mod tests {
  "sameAs":"https://github.com/storytold/figcraft"}</script>
 <script type="application/ld+json">{not json</script>
 </head></html>"#;
+
+    #[test]
+    fn the_app_list_yields_the_ids_of_app_pages_only() {
+        // Link shapes from getartcraft.com/apps (4 November 2026), plus near misses.
+        let html = r#"<a href="/apps">All apps</a>
+<a class="card" href="/apps/texturecraft">TextureCraft</a>
+<a href='https://getartcraft.com/apps/craft-anything'>Craft Anything</a>
+<a href="/apps/texturecraft">again</a> <a href="/apps/materialcraft/">trailing slash</a>
+<link rel="icon" href="/images/apps/texturecraft/icon.webp">
+<a href="/apps/texturecraft/shots">nested</a> <a href="/apps/Bad_Id">bad id</a>
+<a href="/apps/x?ref=1">query</a> <a href="//evil.example/apps/evilcraft">protocol-relative</a>
+<a href="https://getartcraft.com.evil.example/apps/evilcraft">lookalike host</a>
+<a href="/apps/artcraft-launcher">the launcher</a> <a data-href="/apps/hiddencraft">not a link</a>"#;
+        assert_eq!(
+            parse_index(html, "https://getartcraft.com/apps"),
+            ["texturecraft", "craft-anything", "materialcraft"]
+        );
+        // Relative links belong to whichever site serves the list; absolute ones to their own.
+        assert_eq!(
+            parse_index(html, "https://example.net/apps"),
+            ["texturecraft", "materialcraft"]
+        );
+    }
 
     #[test]
     fn page_metadata_comes_from_this_apps_object_and_the_site_only() {

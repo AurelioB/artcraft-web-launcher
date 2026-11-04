@@ -249,9 +249,17 @@ pub struct LauncherSettings {
 #[derive(Debug, Clone)]
 pub struct DiscoverySettings {
     pub feed_url: Option<String>,
+    /// The site's app list, `<metadata_url>/<id>` being each app's page.
     pub metadata_url: Option<String>,
-    /// Time between two reads of the feed, kept across restarts.
+    /// Time between two reads of the sources, kept across restarts.
     pub interval_secs: u64,
+}
+
+impl DiscoverySettings {
+    /// Whether any source of new apps is configured.
+    pub fn enabled(&self) -> bool {
+        self.feed_url.is_some() || self.metadata_url.is_some()
+    }
 }
 
 pub const DEFAULT_FEED_URL: &str = "https://api.storyteller.ai/v1/craft_apps/release_info";
@@ -1333,7 +1341,10 @@ fn add_discovered(
         let raw = RawApp {
             name: Some(if d.name.is_empty() { &d.id } else { &d.name }.clone()),
             repository: Some(d.repository.clone()),
-            tagline: (!d.tagline.is_empty()).then(|| d.tagline.clone()),
+            // An app in the vendored catalogue keeps its tagline there, which the launcher
+            // translates; the page's one-line description is for apps it does not know.
+            tagline: (!d.tagline.is_empty() && crate::catalog::app(&d.id).is_none())
+                .then(|| d.tagline.clone()),
             ..RawApp::default()
         };
         let mut problems = Vec::new();

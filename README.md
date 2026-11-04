@@ -14,8 +14,8 @@ apps cannot open folders on the server.
 - **The whole suite**: PhotoCraft, VectorCraft, FilmCraft, LightCraft, PdfCraft, EffectCraft,
   DesignCraft, WordCraft, DeckCraft, GridCraft, CADCraft, SoundCraft, FigCraft and Craft
   Anything, plus the community app SolidCraft from ArtCraft Launcher's catalogue. Apps released
-  later are discovered from the ArtCraft release feed, whoever publishes them, and installed
-  automatically.
+  later are discovered from the ArtCraft release feed and the app list on getartcraft.com, and
+  installed automatically.
 - **Launcher** at `/`, styled after ArtCraft Launcher: grid and table views, app pages with
   screenshots, and the launcher's translations.
 - **Verified updates**: every release is checked against its checksum and validated before it
@@ -104,8 +104,8 @@ reverse-proxy sign-in and roles are covered in [sign-in and administration](docs
 
 ## Updates
 
-Apps update themselves: each app is checked hourly, and the release feed is read daily for new
-apps. To update the launcher itself:
+Apps update themselves: each app is checked hourly, and the ArtCraft feed and site are read daily
+for new apps. To update the launcher itself:
 
 ```sh
 docker compose pull && docker compose up -d

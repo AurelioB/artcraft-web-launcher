@@ -141,7 +141,7 @@ async function load() {
   if (discovery) {
     const days = discovery.interval_secs / 86400;
     const every = Number.isInteger(days) ? (days === 1 ? "daily" : `every ${days} days`) : `every ${Math.round(discovery.interval_secs / 3600)} h`;
-    $("discovery-note").textContent = `ArtCraft feed read ${when(discovery.feed_read_at)}, ${every}`;
+    $("discovery-note").textContent = `New apps looked for ${when(discovery.feed_read_at)}, ${every}`;
     $("refresh-info").disabled = busy;
   }
   // Disabled apps stay listed so they can be enabled again.

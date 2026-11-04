@@ -141,11 +141,12 @@ app in `/admin` (takes effect at once, survives restarts and takes precedence ov
 stop; releases and state stay on disk.
 
 A Craft app published after this version of `craft-host` is discovered at run time: the server
-reads the ArtCraft release feed once a day (`[discovery] interval`, kept across restarts), then
-installs the new app like the built-in ones and shows it in the launcher with the name,
-description, logo and screenshots of its page on getartcraft.com, each fetched once. The log
-reports `<id>: discovered in the ArtCraft feed`; disable it in `/admin` if it is not wanted.
-**Refresh app info** in `/admin` reads the feed at once and the discovered apps' pages, logos and
+reads the ArtCraft release feed and the app list on getartcraft.com once a day (`[discovery]
+interval`, kept across restarts), then installs the new app like the built-in ones and shows it
+in the launcher with the name, description, logo and screenshots of its page on getartcraft.com,
+each fetched once. The log reports `<id>: discovered in the ArtCraft feed` or `<id>: discovered
+on the ArtCraft site`; disable it in `/admin` if it is not wanted. **Refresh app info** in
+`/admin` reads both sources at once and the discovered apps' pages, logos and
 screenshots again. See [`[discovery]`](configuration.md#discovery) for the rules and for turning
 it off.
 

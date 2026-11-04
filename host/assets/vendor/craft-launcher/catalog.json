@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "storytold/craft-launcher",
-    "commit": "ffa3440c153f08c015f23ebcf9dfe0ec8025d0aa",
+    "commit": "da456e1dd409ec575096c199b9ea7ec730fabf2c",
     "screenshots_base": "https://raw.githubusercontent.com/storytold/craft-launcher-assets",
     "screenshots_rev": "v1"
   },
@@ -769,6 +769,68 @@
           }
         ],
         "platforms": "macOS, Windows, Linux, BSD, web"
+      }
+    },
+    {
+      "id": "texturecraft",
+      "name": "TextureCraft",
+      "tagline": "3D texture painting",
+      "kind": "official",
+      "publisher": "ArtCraft",
+      "color": "#c2672b",
+      "ink_light": "#9c4a15",
+      "ink_dark": "#e58a4e",
+      "repository": "storytold/texturecraft",
+      "former_ids": [],
+      "website": "https://getartcraft.com/apps/texturecraft",
+      "details": {
+        "headline": "Paint textures on 3D models.",
+        "about": [
+          "Paint materials on 3D models and export textures."
+        ],
+        "features": [
+          {
+            "title": "Materials",
+            "text": "Paint materials on 3D models and export textures."
+          },
+          {
+            "title": "Mesh maps",
+            "text": "Bake mesh maps and use smart materials."
+          }
+        ],
+        "shots": [],
+        "platforms": "macOS, Windows, Linux, FreeBSD, web"
+      }
+    },
+    {
+      "id": "materialcraft",
+      "name": "MaterialCraft",
+      "tagline": "Procedural material design",
+      "kind": "official",
+      "publisher": "ArtCraft",
+      "color": "#178a9c",
+      "ink_light": "#106573",
+      "ink_dark": "#63c5d3",
+      "repository": "storytold/materialcraft",
+      "former_ids": [],
+      "website": "https://github.com/storytold/materialcraft",
+      "details": {
+        "headline": "Build materials with node graphs.",
+        "about": [
+          "Create tileable PBR materials and export texture maps."
+        ],
+        "features": [
+          {
+            "title": "Node graphs",
+            "text": "Combine noises, patterns and filters."
+          },
+          {
+            "title": "Live previews",
+            "text": "Preview materials in 2D and on 3D models."
+          }
+        ],
+        "shots": [],
+        "platforms": "macOS, Windows, Linux, FreeBSD, web"
       }
     },
     {

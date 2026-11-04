@@ -146,7 +146,7 @@ pub fn discover(live: &LiveConfig, what: Refresh) -> Result<Option<Refreshed>> {
 /// A scheduled discovery round; returns when the next one is due (an hour after a failure,
 /// never with discovery off).
 fn discovery_round(live: &LiveConfig) -> i64 {
-    if live.get().discovery.feed_url.is_none() {
+    if !live.get().discovery.enabled() {
         return i64::MAX;
     }
     let now = now_epoch();

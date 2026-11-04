@@ -146,10 +146,12 @@ const LAUNCHER: &[(&str, Asset)] = &[
     translation!("fr"),
     translation!("hu"),
     translation!("ja"),
+    translation!("ka"),
     translation!("pl"),
     translation!("pt-BR"),
     translation!("ru"),
     translation!("zh-CN"),
+    translation!("zh-TW"),
     (
         "fonts/archivo-latin.woff2",
         asset!("fonts/archivo-latin.woff2", "font/woff2"),
@@ -204,5 +206,15 @@ mod tests {
             );
         }
         assert!(logo("examplecraft").is_none());
+    }
+
+    #[test]
+    fn every_vendored_language_has_its_catalogue_served() {
+        let languages: Vec<serde_json::Value> =
+            serde_json::from_slice(launcher("i18n/languages.json").unwrap().bytes).unwrap();
+        for l in &languages {
+            let code = l["code"].as_str().unwrap();
+            assert!(launcher(&format!("i18n/{code}.tsv")).is_some(), "{code}");
+        }
     }
 }
