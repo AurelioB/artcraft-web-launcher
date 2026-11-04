@@ -203,14 +203,21 @@ fn updater_loop(live: Arc<LiveConfig>, activity: Arc<Activity>, phase: Arc<Mutex
         );
     }
     let mut next_tick = now_epoch() + ACTIVATION_TICK_SECS;
+    let mut seen = live.get();
     loop {
         let now = now_epoch();
         if now >= next_discovery {
             next_discovery = discovery_round(&live);
-            next = next.min(next_run(&live.get(), &Store::new(&cfg.paths.state)));
         }
-        // Each round works on the current configuration, including discovered apps.
+        // Each round works on the current configuration, including discovered apps. When it
+        // changed (a scheduled discovery round, or Refresh app info in /admin), apps that were
+        // just added are due within about a minute and a half (this loop wakes at least every
+        // 60s, and rounds are MIN_RETRY_SECS apart) instead of at the next planned check.
         let cfg = live.get();
+        if !Arc::ptr_eq(&cfg, &seen) {
+            next = next.min(next_run(&cfg, &Store::new(&cfg.paths.state)));
+            seen = cfg.clone();
+        }
         let updater = Updater::new(&cfg).with_activity(activity.clone());
         if now >= next_tick {
             activate_idle(&cfg, &updater);
