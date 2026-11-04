@@ -3,6 +3,14 @@
 All notable changes to ArtCraft Web Launcher (formerly Craft Apps Host) are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.1] - 2026-11-04
+
+### Fixed
+
+- Apps found by **Refresh app info** in `/admin` waited for the next planned check, up to a full
+  `check_interval`, showing "Installing…". They are now checked within about a minute and a
+  half, like apps found by a scheduled discovery round.
+
 ## [0.6.0] - 2026-11-04
 
 ### Added
@@ -238,6 +246,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Administration can be restricted to a separate host name; sign-in and proxy identity headers are subject to configured host and trusted-proxy boundaries.
 - Container deployment uses a non-root, read-only distroless runtime without privileged mode or a Docker socket.
 
+[0.6.1]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.6.1
 [0.6.0]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.6.0
 [0.5.3]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.3
 [0.5.2]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.2
