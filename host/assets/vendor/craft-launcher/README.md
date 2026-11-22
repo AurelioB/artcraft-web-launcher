@@ -1,7 +1,7 @@
 # Vendored Craft Launcher data
 
 Source: https://github.com/storytold/craft-launcher
-Commit: `c1d0d881a3a1414556331bab64fb3af14575bd06`
+Commit: `da456e1dd409ec575096c199b9ea7ec730fabf2c`
 
 - `catalog.json`: suite order, names, taglines, colours, publishers (official or
   community), repositories, former ids, websites, product-page copy and screenshot
@@ -14,10 +14,10 @@ Commit: `c1d0d881a3a1414556331bab64fb3af14575bd06`
 Refresh from the repository root with:
 
 ```sh
-python3 scripts/sync-craft-launcher.py --ref c1d0d881a3a1414556331bab64fb3af14575bd06 --icons
+python3 scripts/sync-craft-launcher.py --ref da456e1dd409ec575096c199b9ea7ec730fabf2c --icons
 ```
 
-To use an existing checkout instead, replace `--ref c1d0d881a3a1414556331bab64fb3af14575bd06` with
+To use an existing checkout instead, replace `--ref da456e1dd409ec575096c199b9ea7ec730fabf2c` with
 `--source /path/to/craft-launcher`. Optional app icons are downloaded into
 `host/assets/icons/` from getartcraft.com (WebP); an app without a page there
 (a community app) gets the PNG icon ArtCraft Launcher embeds, with its licence

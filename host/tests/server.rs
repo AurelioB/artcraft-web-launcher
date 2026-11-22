@@ -1778,6 +1778,11 @@ fn apps_discovered_at_run_time_get_metadata_and_install_like_the_others() {
             ("artcraft-launcher", "storytold/craft-launcher", "Launcher"),
         ]),
     );
+    // The site's app list links apps the feed already names: nothing more to look up.
+    gh.put_route(
+        "/apps",
+        br#"<a href="/apps/newcraft">New</a><a href='/apps/testcraft'>Test</a>"#.to_vec(),
+    );
     let top = "newcraft-web-1.0.0";
     let zip_path = e.root().join("newcraft.zip");
     let entries = craft_host::testutil::site_entries(top);
@@ -1907,7 +1912,7 @@ fn apps_discovered_at_run_time_get_metadata_and_install_like_the_others() {
         (&done["ok"], &done["message"]),
         (
             &true.into(),
-            &"feed read; new apps: none; pages read: newcraft".into()
+            &"read the feed and the site's app list; new apps: none; pages read: newcraft".into()
         ),
         "{done}"
     );
@@ -2029,15 +2034,17 @@ fn apps_discovered_at_run_time_get_metadata_and_install_like_the_others() {
     assert_eq!(r.status, 200);
     assert!(r.text().contains("app.js"));
 
-    // A refresh during a feed outage fails and changes nothing.
+    // A refresh while neither source can be read fails and changes nothing.
     let read_at = craft_host::discovery::feed_read_at(&e.cfg.paths.state);
-    gh.behave(
-        "/feed.json",
-        Behavior {
-            status: Some(500),
-            ..Behavior::default()
-        },
-    );
+    for route in ["/feed.json", "/apps"] {
+        gh.behave(
+            route,
+            Behavior {
+                status: Some(500),
+                ..Behavior::default()
+            },
+        );
+    }
     let failed = refresh();
     assert_eq!(failed["ok"], false, "{failed}");
     assert_eq!(
@@ -2078,4 +2085,105 @@ fn apps_discovered_at_run_time_get_metadata_and_install_like_the_others() {
         saved.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
         ["clashcraft"]
     );
+}
+
+#[test]
+fn apps_the_site_lists_are_discovered_when_their_repository_has_a_web_release() {
+    use craft_host::discovery::{Refresh, load, refresh};
+    let gh = FakeGitHub::start();
+    let g = gh.url.clone();
+    // The feed is down; the site's app list still counts.
+    let e = env_with(
+        &gh,
+        "",
+        "min_free_space = 0",
+        &format!("[discovery]\nfeed_url = \"{g}/feed.json\"\nmetadata_url = \"{g}/apps\"\n"),
+    );
+    gh.put_route(
+        "/apps",
+        format!(
+            r#"<a href="/apps">All</a>
+<a href="/apps/sitecraft">SiteCraft</a> <a href="{g}/apps/sitecraft">again</a>
+<a href="/apps/deskcraft">desktop only</a> <a href="/apps/betacraft">pre-release only</a>
+<a href="/apps/testcraft">configured</a> <a href="/apps/photocraft">built in</a>
+<a href="/apps/artcraft-launcher">launcher</a> <a href="/apps/sitecraft/shots">nested</a>
+<a href="https://elsewhere.example/apps/evilcraft">off the site</a>"#
+        )
+        .into_bytes(),
+    );
+    let zip = e.root().join("app.zip");
+    std::fs::write(&zip, b"zip").unwrap();
+    let publish = |repo: &str, asset: &str, prerelease: bool| {
+        gh.publish(
+            repo,
+            "v1.0.0",
+            std::fs::read(&zip).unwrap(),
+            PublishOpts {
+                asset_name: Some(asset.into()),
+                prerelease,
+                ..PublishOpts::default()
+            },
+        )
+    };
+    publish("storytold/sitecraft", "sitecraft-web-1.0.0.zip", false);
+    publish("storytold/deskcraft", "deskcraft-1.0.0.dmg", false);
+    publish("storytold/betacraft", "betacraft-web-1.0.0.zip", true);
+
+    let r = refresh(&e.cfg, Refresh::Everything).unwrap().unwrap();
+    assert_eq!(r.sources, ["the site's app list"]);
+    assert_eq!(r.new, ["sitecraft"]);
+    assert!(
+        r.problems.iter().any(|p| p.contains("feed.json")),
+        "{:?}",
+        r.problems
+    );
+    let saved = load(&e.cfg.paths.state);
+    assert_eq!(
+        saved
+            .iter()
+            .map(|d| (d.id.as_str(), d.repository.as_str()))
+            .collect::<Vec<_>>(),
+        [("sitecraft", "storytold/sitecraft")]
+    );
+    // Only unknown apps are looked up on GitHub; links that are not app pages are not.
+    for (repo, hits) in [
+        ("sitecraft", 1),
+        ("deskcraft", 1),
+        ("betacraft", 1),
+        ("testcraft", 0),
+        ("photocraft", 0),
+        ("artcraft-launcher", 0),
+        ("evilcraft", 0),
+    ] {
+        assert_eq!(
+            gh.hits(&format!("/repos/storytold/{repo}/releases")),
+            hits,
+            "{repo}"
+        );
+    }
+    // The discovered app joins the configuration from the saved record, also after a restart.
+    let restarted = craft_host::config::load_config(e.cfg.paths.clone()).unwrap();
+    let app = restarted.app("sitecraft").unwrap();
+    assert_eq!(
+        (app.discovered, app.repository.as_str()),
+        (true, "storytold/sitecraft")
+    );
+
+    // A later read does not add it again; desktop-only apps are looked at again.
+    let r = refresh(&restarted, Refresh::Everything).unwrap().unwrap();
+    assert!(r.new.is_empty(), "{:?}", r.new);
+    assert_eq!(load(&e.cfg.paths.state).len(), 1);
+    assert_eq!(gh.hits("/repos/storytold/sitecraft/releases"), 1);
+    assert_eq!(gh.hits("/repos/storytold/deskcraft/releases"), 2);
+
+    // Neither source readable: an error, and the saved apps stay.
+    gh.behave(
+        "/apps",
+        Behavior {
+            status: Some(500),
+            ..Behavior::default()
+        },
+    );
+    assert!(refresh(&restarted, Refresh::Everything).is_err());
+    assert_eq!(load(&e.cfg.paths.state).len(), 1);
 }

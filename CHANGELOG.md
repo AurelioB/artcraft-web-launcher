@@ -11,6 +11,78 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   conflict detection and a shared draggable cloud panel. Disabled by default under `[cloud]`.
   Native Save and server Recents require the documented editor bridge protocol;
   official app binaries remain unchanged.
+## [0.6.1] - 2026-11-04
+
+### Fixed
+
+- Apps found by **Refresh app info** in `/admin` waited for the next planned check, up to a full
+  `check_interval`, showing "Installing…". They are now checked within about a minute and a
+  half, like apps found by a scheduled discovery round.
+
+## [0.6.0] - 2026-11-04
+
+### Added
+
+- Discovery also reads the app list on getartcraft.com (`[discovery] metadata_url`). The
+  ArtCraft release feed has not listed any app released after the first twelve, so new apps such
+  as TextureCraft and MaterialCraft were never found. An app linked there becomes an app when
+  `storytold/<id>` has a stable release with a `<id>-web-<version>.zip`; it then installs through
+  the usual checks. One GitHub API request per unknown listed app and read; scheduled reads
+  leave GitHub's last requests alone like scheduled checks.
+- Georgian and Traditional Chinese launcher translations.
+
+### Changed
+
+- The feed and the site's list are read independently: one failing is reported (also in the
+  result of **Refresh app info**) and the other still counts. Discovery is off only when both
+  `feed_url` and `metadata_url` are `""`.
+- A discovered app in the vendored catalogue keeps the catalogue's (translated) tagline.
+- The vendored ArtCraft Launcher catalogue and translations are refreshed to upstream `da456e1`,
+  which adds TextureCraft and MaterialCraft.
+
+## [0.5.3] - 2026-11-01
+
+### Fixed
+
+- A GitHub quota recorded without a token no longer holds back scheduled checks after a token
+  is added (and the other way round): the token's quota and the address's anonymous one are
+  separate budgets.
+
+## [0.5.2] - 2026-11-01
+
+### Changed
+
+- Without a GitHub token, the defaults now fit GitHub's limit of 60 API requests per hour per IP
+  address, which other unauthenticated clients behind the same address share:
+  - scheduled checks need at most 30 requests per hour: `check_interval` is stretched to at
+    least 2 minutes per enabled app (unchanged for the 15 built-in apps at the default `1h`);
+  - scheduled checks pause for the rest of the window once GitHub reports 10 or fewer requests
+    left, keeping them for manual checks and other clients.
+- A scheduled check that GitHub refuses for its rate limit waits for the reset instead of
+  recording an error, and the rest of that round no longer asks GitHub. The quota GitHub reports
+  is kept in the API cache, so the server and CLI commands share it. Manual checks still report
+  the refusal.
+
+## [0.5.1] - 2026-11-01
+
+### Added
+
+- **Craft Anything** (`storytold/craft-anything`), added to the ArtCraft Launcher catalogue in
+  its 0.12.0, is built in and serves at `/craft-anything/`. The ArtCraft release feed does not
+  list it yet, so discovery could not find it.
+
+### Fixed
+
+- EffectCraft 0.19.0 failed validation ("sw.js references "/effectcraft-config.json" with a
+  root-absolute URL") and stayed on 0.18.0. Its service worker only compares request paths with
+  that name to leave an optional config file alone; literals passed to `endsWith`,
+  `startsWith`, `includes`, `indexOf` or `lastIndexOf` are no longer treated as asset
+  references. Root-absolute paths that are requested are still refused.
+
+### Changed
+
+- The vendored ArtCraft Launcher catalogue and translations are refreshed to upstream
+  `ffa3440`; the sync script reads its new `mac_team` field.
 
 ## [0.5.0] - 2026-10-29
 
@@ -182,6 +254,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Administration can be restricted to a separate host name; sign-in and proxy identity headers are subject to configured host and trusted-proxy boundaries.
 - Container deployment uses a non-root, read-only distroless runtime without privileged mode or a Docker socket.
 
+[0.6.1]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.6.1
+[0.6.0]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.6.0
+[0.5.3]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.3
+[0.5.2]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.2
+[0.5.1]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.1
 [0.5.0]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.5.0
 [0.4.0]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.4.0
 [0.3.1]: https://github.com/AurelioB/artcraft-web-launcher/releases/tag/v0.3.1

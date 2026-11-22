@@ -401,7 +401,7 @@ pub async fn api_status(
             results: shared.jobs.results.lock().iter().cloned().collect(),
             history: store.history(None, 40),
             status: status::build(&cfg, &store, false),
-            discovery: cfg.discovery.feed_url.is_some().then(|| DiscoveryStatus {
+            discovery: cfg.discovery.enabled().then(|| DiscoveryStatus {
                 feed_read_at: crate::discovery::feed_read_at(&cfg.paths.state),
                 interval_secs: cfg.discovery.interval_secs,
             }),
@@ -512,8 +512,8 @@ fn start_job(
     res
 }
 
-/// `POST /admin/api/discovery/refresh`: read the ArtCraft feed now and every discovered app's
-/// page and logo again, and drop their cached screenshots.
+/// `POST /admin/api/discovery/refresh`: read the ArtCraft feed and the site's app list now and
+/// every discovered app's page and logo again, and drop their cached screenshots.
 pub async fn api_refresh_discovery(
     State(s): State<Arc<Shared>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -527,10 +527,10 @@ pub async fn api_refresh_discovery(
     if !csrf_ok(&headers, c.host.as_deref()) {
         return json_error(StatusCode::FORBIDDEN, "missing or invalid CSRF token");
     }
-    if s.cfg().discovery.feed_url.is_none() {
+    if !s.cfg().discovery.enabled() {
         return json_error(
             StatusCode::CONFLICT,
-            "app discovery is turned off ([discovery] feed_url)",
+            "app discovery is turned off ([discovery] feed_url and metadata_url)",
         );
     }
     log::info!("admin: {} requested a refresh of app info", principal.user);
@@ -551,10 +551,16 @@ fn refresh_app_info(s: &Shared) -> (bool, String) {
                 [] => "none".to_string(),
                 ids => ids.join(", "),
             };
+            let problems = if r.problems.is_empty() {
+                String::new()
+            } else {
+                format!("; problems: {}", r.problems.join("; "))
+            };
             (
                 true,
                 format!(
-                    "feed read; new apps: {}; pages read: {}",
+                    "read {}; new apps: {}; pages read: {}{problems}",
+                    r.sources.join(" and "),
                     list(&r.new),
                     list(&r.pages)
                 ),

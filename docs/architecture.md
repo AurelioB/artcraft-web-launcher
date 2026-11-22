@@ -20,7 +20,7 @@ Modules of `craft-host`:
 | `login`, `auth`, `oidc`, `users`, `access` | sign-in (`/auth/`), roles, apps gate, sessions, throttling, CSRF, proxy identities, OIDC, accounts in SQLite |
 | `admin` | `/admin` pages and API, background admin jobs |
 | `assets`, `catalog`, `shots` | embedded launcher files, the vendored catalogue, the screenshot proxy and cache |
-| `discovery` | new apps from the ArtCraft release feed, their page metadata and logos |
+| `discovery` | new apps from the ArtCraft release feed and the site's app list, their page metadata and logos |
 | `daemon`, `activity` | process start, updater, discovery and heartbeat threads, idle activation, request activity |
 | `ops` | update lifecycle, activation policy, pins, rollback, retention |
 | `github`, `archive`, `validate`, `precompress`, `candidate` | release lists and downloads, zip safety, content checks, `.br`/`.gz` copies, serving check |
@@ -86,8 +86,10 @@ sequenceDiagram
   the apps' origin unless `[admin] host` gives it a host name of its own; the trade-off (app code
   could use an administrator's session) is documented in [admin.md](admin.md).
 - **Discovery reads only machine-readable data.** New apps come from the release feed ArtCraft
-  Launcher uses; their presentation from the schema.org data and `og:` tags of their pages, and
-  only from URLs on that site. They install through the same verified path as built-in apps.
+  Launcher uses and from the app links on getartcraft.com/apps (an app there counts only when
+  `storytold/<id>` has a stable release with a web archive); their presentation from the
+  schema.org data and `og:` tags of their pages, and only from URLs on that site. They install
+  through the same verified path as built-in apps.
 - **LightCraft exclusions.** The manifest's `exclude` list removes the Cargo build directory that
   LightCraft ships inside its web archive. Native executables anywhere else cause rejection. No
   application file is modified; precompressed copies are added alongside.

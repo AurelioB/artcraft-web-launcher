@@ -27,10 +27,12 @@ follows Enable fails, the app stays enabled, shows the error and is retried on s
 other app.
 
 Next to the apps' heading, **Refresh app info** (shown while [app
-discovery](configuration.md#discovery) is on, with the time the ArtCraft feed was last read)
-reads the feed at once and every discovered app's page and logo again. It also drops their
-cached screenshots, which are fetched again when next viewed. Otherwise the feed is read once per
-`[discovery] interval` (daily by default) and each page, logo and screenshot only once. A page
+discovery](configuration.md#discovery) is on, with the time its sources were last read) reads the
+ArtCraft feed and the site's app list at once, and every discovered app's page and logo again.
+Its result lists the sources read, new apps, pages read and any source that could not be read.
+It also drops their cached screenshots, which are fetched again when next viewed. Otherwise the
+sources are read once per `[discovery] interval` (daily by default) and each page, logo and
+screenshot only once. A page
 that cannot be read keeps what was known before. Built-in apps' names, logos and pages are part
 of `craft-host` and need no refresh.
 

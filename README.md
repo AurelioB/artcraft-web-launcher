@@ -14,9 +14,10 @@ bridges; this option does not add those hooks to official release binaries.
 ## Features
 
 - **The whole suite**: PhotoCraft, VectorCraft, FilmCraft, LightCraft, PdfCraft, EffectCraft,
-  DesignCraft, WordCraft, DeckCraft, GridCraft, CADCraft, SoundCraft and FigCraft, plus the
-  community app SolidCraft from ArtCraft Launcher's catalogue. Apps released later are discovered
-  from the ArtCraft release feed, whoever publishes them, and installed automatically.
+  DesignCraft, WordCraft, DeckCraft, GridCraft, CADCraft, SoundCraft, FigCraft and Craft
+  Anything, plus the community app SolidCraft from ArtCraft Launcher's catalogue. Apps released
+  later are discovered from the ArtCraft release feed and the app list on getartcraft.com, and
+  installed automatically.
 - **Launcher** at `/`, styled after ArtCraft Launcher: grid and table views, app pages with
   screenshots, and the launcher's translations.
 - **Verified updates**: every release is checked against its checksum and validated before it
@@ -76,8 +77,9 @@ change (`docker compose restart host`).
 | `[cloud]` | Optional per-user document storage; disabled by default |
 | `[apps.<id>]` | Per app: enable, pin, channel, URL path, own origin; additional apps |
 
-Without a token, update checks share GitHub's limit of 60 API requests per hour per IP address. A
-read-only token raises it; see [GitHub token](docs/install.md#github-token).
+Without a token, update checks share GitHub's limit of 60 API requests per hour per IP address:
+scheduled checks then use at most half of it and pause when 10 or fewer are left. A read-only
+token raises the limit to 5000; see [GitHub token](docs/install.md#github-token).
 
 The full list is in the [configuration reference](docs/configuration.md).
 
@@ -105,8 +107,8 @@ reverse-proxy sign-in and roles are covered in [sign-in and administration](docs
 
 ## Updates
 
-Apps update themselves: each app is checked hourly, and the release feed is read daily for new
-apps. To update the launcher itself:
+Apps update themselves: each app is checked hourly, and the ArtCraft feed and site are read daily
+for new apps. To update the launcher itself:
 
 ```sh
 docker compose pull && docker compose up -d
