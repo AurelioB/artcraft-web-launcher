@@ -98,6 +98,13 @@ to leave its optional startup config alone. The page fetches that file relative 
 with its default startup project. This is a heuristic: a root-absolute literal used in any
 other way still fails validation.
 
+## Optional server projects
+
+The disabled-by-default [document store](cloud-storage.md) separates server projects by signed-in
+account. It does not grant applications access to arbitrary server folders. Native Save and
+server Recents need the documented editor bridge; official builds without it keep their normal
+local behaviour. The server option does not migrate or isolate existing browser storage.
+
 ## Browser storage
 
 All apps on one host share an origin. Observed on 8 October after using the seven classic apps
