@@ -32,6 +32,20 @@ pub fn is_compressible(path: &Path) -> bool {
         .is_some_and(|e| COMPRESSIBLE.contains(&e))
 }
 
+/// Whether `data` starts like a gzip stream. Some apps ship WebAssembly modules already gzipped
+/// and inflate them in the page: such files must be served as is, so they get no copies (a
+/// browser would only strip the outer layer of a gzip copy, and the copy would save nothing).
+pub fn is_gzipped(path: &Path) -> io::Result<bool> {
+    let mut magic = Vec::with_capacity(2);
+    File::open(path)?.take(2).read_to_end(&mut magic)?;
+    Ok(magic == b"\x1f\x8b")
+}
+
+/// Whether the regular file `path`, `len` bytes long, gets precompressed copies.
+pub fn wants_copies(path: &Path, len: u64) -> io::Result<bool> {
+    Ok(len >= MIN_BYTES && is_compressible(path) && !is_gzipped(path)?)
+}
+
 fn write_atomically(
     dest: &Path,
     fill: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
@@ -82,7 +96,7 @@ pub fn precompress_tree(root: &Path) -> io::Result<usize> {
     let mut written = 0;
     for p in walk_tree(root)? {
         let meta = fs::symlink_metadata(&p)?;
-        if !meta.is_file() || meta.len() < MIN_BYTES || !is_compressible(&p) {
+        if !meta.is_file() || !wants_copies(&p, meta.len())? {
             continue;
         }
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
@@ -136,10 +150,15 @@ mod tests {
         }
         assert!(!dir.path().join("tiny.js.gz").exists());
         assert!(!dir.path().join("photo.png.gz").exists());
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+        gz.write_all(&vec![0u8; 4096]).unwrap();
+        fs::write(dir.path().join("app_bg.wasm"), gz.finish().unwrap()).unwrap();
         assert_eq!(
             precompress_tree(dir.path()).unwrap(),
             0,
-            "existing copies are kept"
+            "existing copies are kept, and gzipped files get none"
         );
+        assert!(!dir.path().join("app_bg.wasm.gz").exists());
+        assert!(!dir.path().join("app_bg.wasm.br").exists());
     }
 }
