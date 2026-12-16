@@ -448,6 +448,19 @@ pub fn check_serving(
     }
     for rel in &report.wasm_files {
         let (ctype, enc) = get(rel, true)?;
+        if report.gzipped_wasm.contains(rel) {
+            // The page fetches these and inflates them itself (and may check the integrity of
+            // the gzipped bytes): they must arrive exactly as shipped. A `.wasm.bin` name has no
+            // WebAssembly MIME type; the page reads it as bytes.
+            if let Some(enc) = enc {
+                return invalid(format!(
+                    "serving check: {rel} is already gzipped but is served with Content-Encoding {enc}"
+                ));
+            }
+            if rel.ends_with(".wasm.bin") && ctype == "application/octet-stream" {
+                continue;
+            }
+        }
         if ctype != "application/wasm" {
             return invalid(format!(
                 "serving check: {rel} served as {ctype}, expected application/wasm"
@@ -732,5 +745,35 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("not a WebAssembly module"), "{e}");
+    }
+
+    #[test]
+    fn gzipped_modules_are_served_as_shipped() {
+        let staging = tempfile::tempdir().unwrap();
+        let root = staging.path().join("cand/site");
+        fs::create_dir_all(&root).unwrap();
+        let gz = gzip(&b"\0asm\x01\0\0\0".repeat(1000));
+        for (name, data) in [
+            ("index.html", INDEX),
+            ("app.js", b"export default function init() {}"),
+            ("app_bg.wasm", &gz),
+            ("fig_bg.wasm.bin", &gz),
+        ] {
+            fs::write(root.join(name), data).unwrap();
+        }
+        let report = validate_tree(&root, "", 1 << 30).unwrap();
+        precompress::precompress_tree(&root).unwrap();
+        let base = format!(
+            "{}cand/site/",
+            crate::candidate::base_url(staging.path()).unwrap()
+        );
+        check_serving(&base, &report, Duration::from_secs(10)).unwrap();
+
+        // A compressed copy would make the server add a layer the page does not expect.
+        fs::write(root.join("app_bg.wasm.gz"), gzip(&gz)).unwrap();
+        let e = check_serving(&base, &report, Duration::from_secs(10))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("app_bg.wasm is already gzipped"), "{e}");
     }
 }
