@@ -193,11 +193,10 @@ pub fn backfill_precompressed(cfg: &Config) -> Result<Vec<String>> {
             });
             let missing = paths.iter().any(|p| {
                 let name = p.to_string_lossy();
-                fs::symlink_metadata(p)
-                    .is_ok_and(|m| m.is_file() && m.len() >= crate::precompress::MIN_BYTES)
-                    && crate::precompress::is_compressible(p)
-                    && !(Path::new(&format!("{name}.gz")).exists()
-                        && Path::new(&format!("{name}.br")).exists())
+                fs::symlink_metadata(p).is_ok_and(|m| {
+                    m.is_file() && crate::precompress::wants_copies(p, m.len()).unwrap_or(false)
+                }) && !(Path::new(&format!("{name}.gz")).exists()
+                    && Path::new(&format!("{name}.br")).exists())
             });
             if !missing && stale.is_empty() && !writable {
                 continue;

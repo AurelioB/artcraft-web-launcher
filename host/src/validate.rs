@@ -15,6 +15,10 @@ use crate::github::USER_AGENT;
 use crate::precompress::{self, MIN_BYTES as COMPRESS_MIN_BYTES};
 
 const WASM_MAGIC: &[u8] = b"\0asm";
+const GZIP_MAGIC: &[u8] = b"\x1f\x8b";
+/// Suffixes of WebAssembly modules. Some apps ship theirs gzipped (their page fetches the file
+/// and inflates it with `DecompressionStream`), FigCraft under a `.wasm.bin` name.
+const WASM_SUFFIXES: &[&str] = &[".wasm", ".wasm.bin"];
 const NATIVE_MAGICS: &[&[u8]] = &[
     b"\x7fELF",
     b"\xfe\xed\xfa\xce",
@@ -60,6 +64,8 @@ fn invalid<T>(msg: impl Into<String>) -> Result<T, ValidationError> {
 #[derive(Debug, Default)]
 pub struct Report {
     pub wasm_files: Vec<String>,
+    /// WebAssembly modules shipped gzipped, to be served byte for byte without `Content-Encoding`.
+    pub gzipped_wasm: Vec<String>,
     /// WebAssembly modules large enough that the server must compress them.
     pub compressible: Vec<String>,
     pub js_files: Vec<String>,
@@ -107,6 +113,33 @@ fn sha256_reader(mut r: impl Read, limit: u64) -> io::Result<Option<[u8; 32]>> {
         }
         h.update(&buf[..n]);
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum WasmKind {
+    Plain,
+    Gzipped,
+}
+
+/// Whether `path` holds a WebAssembly module, either as is or as a complete gzip stream of one
+/// (inflated within `limit` bytes, its checksum verified).
+fn wasm_kind(path: &Path, limit: u64) -> io::Result<Option<WasmKind>> {
+    let h = head(path, 4)?;
+    if h == WASM_MAGIC {
+        return Ok(Some(WasmKind::Plain));
+    }
+    if !h.starts_with(GZIP_MAGIC) {
+        return Ok(None);
+    }
+    let mut dec = flate2::read::MultiGzDecoder::new(io::BufReader::new(File::open(path)?));
+    let mut magic = Vec::with_capacity(4);
+    if (&mut dec).take(4).read_to_end(&mut magic).is_err() || magic != WASM_MAGIC {
+        return Ok(None);
+    }
+    Ok(match sha256_reader(dec, limit.saturating_sub(4)) {
+        Ok(Some(_)) => Some(WasmKind::Gzipped),
+        _ => None,
+    })
 }
 
 /// The server answers with a precompressed `.gz`/`.br` copy instead of the original, so the copy
@@ -206,14 +239,17 @@ pub fn validate_tree(root: &Path, icon: &str, limit: u64) -> Result<Report, Vali
                 "{rel}: native executable or library in a web release (unexpected layout; if it is unused build output, exclude it in the app's manifest entry)"
             ));
         }
-        if rel.ends_with(".wasm") {
-            if head(p, 4).map_err(io_err)? != WASM_MAGIC {
-                return invalid(format!("{rel}: not a WebAssembly module"));
+        if WASM_SUFFIXES.iter().any(|s| rel.ends_with(s)) {
+            match wasm_kind(p, limit).map_err(io_err)? {
+                Some(WasmKind::Plain) => {
+                    if meta.len() >= COMPRESS_MIN_BYTES {
+                        report.compressible.push(rel.clone());
+                    }
+                }
+                Some(WasmKind::Gzipped) => report.gzipped_wasm.push(rel.clone()),
+                None => return invalid(format!("{rel}: not a WebAssembly module")),
             }
             report.wasm_files.push(rel.clone());
-            if meta.len() >= COMPRESS_MIN_BYTES {
-                report.compressible.push(rel.clone());
-            }
         } else if rel.ends_with(".js") || rel.ends_with(".mjs") {
             report.js_files.push(rel.clone());
         }
@@ -412,6 +448,19 @@ pub fn check_serving(
     }
     for rel in &report.wasm_files {
         let (ctype, enc) = get(rel, true)?;
+        if report.gzipped_wasm.contains(rel) {
+            // The page fetches these and inflates them itself (and may check the integrity of
+            // the gzipped bytes): they must arrive exactly as shipped. A `.wasm.bin` name has no
+            // WebAssembly MIME type; the page reads it as bytes.
+            if let Some(enc) = enc {
+                return invalid(format!(
+                    "serving check: {rel} is already gzipped but is served with Content-Encoding {enc}"
+                ));
+            }
+            if rel.ends_with(".wasm.bin") && ctype == "application/octet-stream" {
+                continue;
+            }
+        }
         if ctype != "application/wasm" {
             return invalid(format!(
                 "serving check: {rel} served as {ctype}, expected application/wasm"
@@ -640,5 +689,91 @@ mod tests {
                 .to_string()
                 .contains("no WebAssembly")
         );
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        io::Write::write_all(&mut gz, data).unwrap();
+        gz.finish().unwrap()
+    }
+
+    #[test]
+    fn gzipped_modules_are_accepted_under_wasm_and_wasm_bin_names() {
+        let mut module = b"\0asm\x01\0\0\0".to_vec();
+        module.resize(4 * COMPRESS_MIN_BYTES as usize, 0);
+        let gz = gzip(&module);
+        let d = site(&[
+            ("index.html", b"<html>"),
+            ("a_bg.wasm", &gz),
+            ("b_bg.wasm.bin", &gz),
+            ("c_bg.wasm.bin", &module),
+        ]);
+        let r = validate_tree(d.path(), "", 1 << 30).unwrap();
+        assert_eq!(
+            r.wasm_files,
+            ["a_bg.wasm", "b_bg.wasm.bin", "c_bg.wasm.bin"]
+        );
+        assert_eq!(r.gzipped_wasm, ["a_bg.wasm", "b_bg.wasm.bin"]);
+        assert_eq!(r.compressible, ["c_bg.wasm.bin"]);
+    }
+
+    #[test]
+    fn gzipped_modules_must_inflate_completely_to_webassembly_within_the_limit() {
+        let module = b"\0asm\x01\0\0\0".repeat(1000);
+        let gz = gzip(&module);
+        let not_wasm = gzip(b"<html>404</html>");
+        let truncated = &gz[..gz.len() - 6];
+        let mut corrupt = gz.clone();
+        let n = corrupt.len();
+        corrupt[n - 8] ^= 0xff; // CRC32
+        for (name, data) in [
+            ("a.wasm", &not_wasm[..]),
+            ("a.wasm.bin", &not_wasm[..]),
+            ("a.wasm", truncated),
+            ("a.wasm", &corrupt[..]),
+            ("a.wasm.bin", b"<html>404</html>"),
+        ] {
+            let d = site(&[("index.html", b"<html>"), (name, data)]);
+            let e = validate_tree(d.path(), "", 1 << 30)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("not a WebAssembly module"), "{name}: {e}");
+        }
+        let d = site(&[("index.html", b"<html>"), ("a.wasm", &gz)]);
+        assert!(validate_tree(d.path(), "", module.len() as u64).is_ok());
+        let e = validate_tree(d.path(), "", module.len() as u64 - 1)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("not a WebAssembly module"), "{e}");
+    }
+
+    #[test]
+    fn gzipped_modules_are_served_as_shipped() {
+        let staging = tempfile::tempdir().unwrap();
+        let root = staging.path().join("cand/site");
+        fs::create_dir_all(&root).unwrap();
+        let gz = gzip(&b"\0asm\x01\0\0\0".repeat(1000));
+        for (name, data) in [
+            ("index.html", INDEX),
+            ("app.js", b"export default function init() {}"),
+            ("app_bg.wasm", &gz),
+            ("fig_bg.wasm.bin", &gz),
+        ] {
+            fs::write(root.join(name), data).unwrap();
+        }
+        let report = validate_tree(&root, "", 1 << 30).unwrap();
+        precompress::precompress_tree(&root).unwrap();
+        let base = format!(
+            "{}cand/site/",
+            crate::candidate::base_url(staging.path()).unwrap()
+        );
+        check_serving(&base, &report, Duration::from_secs(10)).unwrap();
+
+        // A compressed copy would make the server add a layer the page does not expect.
+        fs::write(root.join("app_bg.wasm.gz"), gzip(&gz)).unwrap();
+        let e = check_serving(&base, &report, Duration::from_secs(10))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("app_bg.wasm is already gzipped"), "{e}");
     }
 }

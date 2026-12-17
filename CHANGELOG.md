@@ -3,6 +3,17 @@
 All notable changes to ArtCraft Web Launcher (formerly Craft Apps Host) are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- TextureCraft 0.7.3, MaterialCraft 0.5.0 and FigCraft 0.21.0 failed validation ("not a
+  WebAssembly module", "no WebAssembly module found") and were retried every hour. These apps
+  now ship their module gzipped, FigCraft under a `_bg.wasm.bin` name, and inflate it in the
+  page. Such a module is accepted when it is a complete gzip stream that inflates to
+  WebAssembly within `max_extracted_bytes`; it gets no precompressed copies and is served as
+  shipped, without `Content-Encoding`, which the serving check now verifies.
+
 ## [0.6.1] - 2026-11-04
 
 ### Fixed
