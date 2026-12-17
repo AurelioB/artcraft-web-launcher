@@ -22,7 +22,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
-      IMAGE: ghcr.io/aureliob/artcraft-web-launcher:${{ inputs.tag || 'edge' }}
+      IMAGE_NAME: ghcr.io/${{ github.repository }}
+      TAG: ${{ inputs.tag || 'edge' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,9 +34,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name (lowercase, as published by Release)
+        run: echo "IMAGE=${IMAGE_NAME,,}:$TAG" >> "$GITHUB_ENV"
       - name: Image tags for a tag release
         if: github.event_name == 'workflow_run' && startsWith(github.event.workflow_run.head_branch, 'v')
-        run: echo "IMAGE=ghcr.io/aureliob/artcraft-web-launcher:${GITHUB_REF_NAME_OVERRIDE#v}" >> "$GITHUB_ENV"
+        run: echo "IMAGE=${IMAGE_NAME,,}:${GITHUB_REF_NAME_OVERRIDE#v}" >> "$GITHUB_ENV"
         env:
           GITHUB_REF_NAME_OVERRIDE: ${{ github.event.workflow_run.head_branch }}
       - name: Inspect manifest
